@@ -1,9 +1,0 @@
-﻿name: Probe Runner
-on: workflow_dispatch
-jobs:
-  p:
-    runs-on: macos-latest
-    steps:
-      - run: |
-          sw_vers
-          xcodebuild -version
