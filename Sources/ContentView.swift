@@ -1,180 +1,197 @@
 //
 //  ContentView.swift
+//  iOS 14 兼容版本 —— 不使用 borderedProminent / tint / GroupBox 等 iOS 15+ API
 //
 
 import SwiftUI
 
-struct Step: Identifiable {
+struct StepRow: Identifiable {
     let id = UUID()
     var name: String
     var ok: Bool
     var detail: String
 }
 
+// iOS 14 兼容的按钮样式
+struct OTAButtonStyle: ButtonStyle {
+    var bg: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundColor(.white)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(bg.opacity(configuration.isPressed ? 0.7 : 1.0))
+            .cornerRadius(8)
+    }
+}
+
 struct ContentView: View {
     @State private var orgName: String = "Supervised Device"
-    @State private var channel: String = "release"
-    @State private var logs: [String] = []
-    @State private var steps: [Step] = []
-    @State private var diag: String = ""
+    @State private var channel: Int = 0
+    @State private var steps: [StepRow] = []
+    @State private var logLines: [String] = []
+    @State private var diagText: String = ""
     @State private var busy = false
-    @State private var showAlert = false
-    @State private var alertTitle = ""
-    @State private var alertMsg = ""
+
+    private let channelKeys = ["release", "beta", "developer"]
+    private let channelNames = ["正式版", "公测版", "开发版"]
 
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
 
-                    // 设备信息
-                    GroupBox(label: Label("设备信息", systemImage: "iphone")) {
+                    // ---------- 设备信息 ----------
+                    card(title: "设备信息") {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("系统: iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
-                                .font(.system(.caption, design: .monospaced))
-                            Text("SkipSetup 项数: \(OTAConfig.skipList().count)  (≤14 用保守版)")
-                                .font(.system(.caption, design: .monospaced))
+                                .font(.system(size: 12, design: .monospaced))
+                            Text("SkipSetup 项数: \(OTAConfig.skipList().count)  (iOS≤14 用保守版)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.secondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 4)
                     }
 
-                    // 操作区
-                    GroupBox(label: Label("操作", systemImage: "wrench.and.screwdriver")) {
-                        VStack(spacing: 10) {
+                    // ---------- 参数 ----------
+                    card(title: "参数") {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("组织名").font(.caption)
+                                Text("组织名").font(.system(size: 12))
                                 TextField("组织名", text: $orgName)
-                                    .textFieldStyle(.roundedBorder)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
                                     .autocapitalization(.none)
+                                    .disableAutocorrection(true)
                             }
-
-                            HStack {
-                                Text("通道").font(.caption)
-                                Picker("", selection: $channel) {
-                                    Text("正式版").tag("release")
-                                    Text("公测版").tag("beta")
-                                    Text("开发版").tag("developer")
+                            Picker("通道", selection: $channel) {
+                                ForEach(0..<channelKeys.count, id: \.self) { i in
+                                    Text(channelNames[i]).tag(i)
                                 }
-                                .pickerStyle(.segmented)
                             }
-
-                            Button(action: { runSupervision(true) }) {
-                                Label("开启监管", systemImage: "lock.shield")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(busy)
-
-                            Button(action: { runSupervision(false) }) {
-                                Label("抹除监管", systemImage: "lock.open")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.orange)
-                            .disabled(busy)
-
-                            Button(action: { runChannel() }) {
-                                Label("写入通道值", systemImage: "antenna.radiowaves.left.and.right")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(busy)
-
-                            Button(action: { runDiagnose() }) {
-                                Label("诊断目录权限", systemImage: "stethoscope")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.gray)
-                            .disabled(busy)
+                            .pickerStyle(SegmentedPickerStyle())
                         }
-                        .padding(.vertical, 4)
                     }
 
-                    // 结果
+                    // ---------- 操作 ----------
+                    card(title: "操作") {
+                        VStack(spacing: 9) {
+                            Button("① 开启监管") { runSupervision(true) }
+                                .buttonStyle(OTAButtonStyle(bg: Color(red: 0.05, green: 0.39, blue: 0.61)))
+                                .disabled(busy)
+
+                            Button("④ 抹除监管") { runSupervision(false) }
+                                .buttonStyle(OTAButtonStyle(bg: Color(red: 0.48, green: 0.24, blue: 0.0)))
+                                .disabled(busy)
+
+                            Button("③ 写入通道值") { runChannel() }
+                                .buttonStyle(OTAButtonStyle(bg: Color(red: 0.05, green: 0.39, blue: 0.61)))
+                                .disabled(busy)
+
+                            Button("诊断目录权限") { runDiagnose() }
+                                .buttonStyle(OTAButtonStyle(bg: Color.gray))
+                                .disabled(busy)
+                        }
+                    }
+
+                    // ---------- 诊断 ----------
+                    if !diagText.isEmpty {
+                        card(title: "目录权限诊断") {
+                            Text(diagText)
+                                .font(.system(size: 10, design: .monospaced))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    // ---------- 结果 ----------
                     if !steps.isEmpty {
-                        GroupBox(label: Label("执行结果", systemImage: "checkmark.circle")) {
-                            VStack(alignment: .leading, spacing: 6) {
+                        card(title: "执行结果") {
+                            VStack(alignment: .leading, spacing: 7) {
                                 ForEach(steps) { s in
-                                    HStack(alignment: .top) {
-                                        Image(systemName: s.ok ? "checkmark.circle.fill"
-                                                              : "xmark.circle.fill")
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Text(s.ok ? "✓" : "✗")
                                             .foregroundColor(s.ok ? .green : .red)
-                                        VStack(alignment: .leading) {
-                                            Text(s.name).font(.caption).bold()
-                                            Text(s.detail).font(.caption2)
+                                            .font(.system(size: 13, weight: .bold))
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(s.name).font(.system(size: 12, weight: .semibold))
+                                            Text(s.detail)
+                                                .font(.system(size: 10))
                                                 .foregroundColor(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 4)
                         }
                     }
 
-                    // 诊断输出
-                    if !diag.isEmpty {
-                        GroupBox(label: Label("目录权限诊断", systemImage: "folder.badge.questionmark")) {
-                            Text(diag)
-                                .font(.system(.caption2, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
-                        }
-                    }
-
-                    // 日志
-                    GroupBox(label: Label("日志", systemImage: "text.alignleft")) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(logs.indices, id: \.self) { i in
-                                Text(logs[i])
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // ---------- 日志 ----------
+                    if !logLines.isEmpty {
+                        card(title: "日志") {
+                            VStack(alignment: .leading, spacing: 1) {
+                                ForEach(logLines.indices, id: \.self) { i in
+                                    Text(logLines[i])
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
                         }
-                        .padding(.vertical, 4)
+                    }
+
+                    if busy {
+                        HStack {
+                            Spacer()
+                            Text("处理中...").font(.system(size: 12)).foregroundColor(.orange)
+                            Spacer()
+                        }
                     }
                 }
-                .padding()
+                .padding(14)
             }
-            .navigationTitle("OTA 监管助手")
-            .alert(isPresented: $showAlert) {
-                Alert(title: Text(alertTitle), message: Text(alertMsg),
-                      dismissButton: .default(Text("好")))
-            }
+            .navigationBarTitle("OTA 监管助手", displayMode: .inline)
         }
+        .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    // MARK: - 卡片容器（iOS 14 兼容）
+    @ViewBuilder
+    private func card<Content: View>(title: String,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(.blue)
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(UIColor.secondarySystemBackground))
+        .cornerRadius(10)
     }
 
     // MARK: - Actions
-
     private func log(_ s: String) {
-        logs.append(s)
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        logLines.append("\(f.string(from: Date()))  \(s)")
     }
 
-    private func runSupervision(_ enabled: Bool) {
+    private func runSupervision(_ on: Bool) {
         busy = true
-        log("==== \(enabled ? "开启" : "抹除")监管 ====")
+        steps = []
+        log("==== \(on ? "开启" : "抹除")监管 ====")
         let org = orgName.isEmpty ? "Supervised Device" : orgName
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = OTAConfig.applySupervision(supervised: enabled, org: org)
+            let r = OTAConfig.applySupervision(supervised: on, org: org)
             DispatchQueue.main.async {
-                steps = r.map { Step(name: $0.name, ok: $0.ok, detail: $0.detail) }
+                steps = r.map { StepRow(name: $0.name, ok: $0.ok, detail: $0.detail) }
                 for s in r {
                     log("\(s.ok ? "[OK]" : "[FAIL]") \(s.name): \(s.detail)")
                 }
-                let failed = r.filter { !$0.ok }
-                if failed.isEmpty {
+                let bad = r.filter { !$0.ok }
+                if bad.isEmpty {
                     log("完成。请重启设备使配置生效。")
-                    alertTitle = "写入成功"
-                    alertMsg = "已写入配置文件。\n\n请手动重启设备，或使用巨魔的重启功能。"
                 } else {
-                    log("有 \(failed.count) 项失败。")
-                    alertTitle = "部分失败"
-                    alertMsg = failed.map { "\($0.name): \($0.detail)" }
-                        .joined(separator: "\n\n")
-                    showAlert = true
+                    log("有 \(bad.count) 项失败，请看上方原因。")
                 }
                 busy = false
             }
@@ -183,11 +200,14 @@ struct ContentView: View {
 
     private func runChannel() {
         busy = true
-        log("==== 写入通道: \(channel) ====")
+        steps = []
+        let key = channelKeys[channel]
+        log("==== 写入通道: \(key) ====")
+
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = OTAConfig.applyChannel(channel)
+            let r = OTAConfig.applyChannel(key)
             DispatchQueue.main.async {
-                steps = r.map { Step(name: $0.name, ok: $0.ok, detail: $0.detail) }
+                steps = r.map { StepRow(name: $0.name, ok: $0.ok, detail: $0.detail) }
                 for s in r {
                     log("\(s.ok ? "[OK]" : "[FAIL]") \(s.name): \(s.detail)")
                 }
@@ -199,11 +219,12 @@ struct ContentView: View {
 
     private func runDiagnose() {
         busy = true
+        log("==== 诊断目录权限 ====")
         DispatchQueue.global(qos: .userInitiated).async {
             let d = OTAConfig.diagnose()
             DispatchQueue.main.async {
-                diag = d
-                log("诊断完成")
+                diagText = d
+                log("诊断完成，请看上方输出。")
                 busy = false
             }
         }
