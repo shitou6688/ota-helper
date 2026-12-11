@@ -32,7 +32,7 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("系统: iOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
                                 .font(.system(.caption, design: .monospaced))
-                            Text("SkipSetup 项数: \(OTAConfig.skipSetupList().count)  (≤14 用保守版)")
+                            Text("SkipSetup 项数: \(OTAConfig.skipList().count)  (≤14 用保守版)")
                                 .font(.system(.caption, design: .monospaced))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,7 +158,7 @@ struct ContentView: View {
         let org = orgName.isEmpty ? "Supervised Device" : orgName
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = OTAConfig.applySupervision(enabled: enabled, org: org)
+            let r = OTAConfig.applySupervision(supervised: enabled, org: org)
             DispatchQueue.main.async {
                 steps = r.map { Step(name: $0.name, ok: $0.ok, detail: $0.detail) }
                 for s in r {
